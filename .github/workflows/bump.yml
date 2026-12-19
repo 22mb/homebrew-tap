@@ -1,0 +1,246 @@
+name: Bump formula
+
+# GitHub disables scheduled workflows after 60 days without commits, and no
+# upstream repository has credentials to dispatch this workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      formula:
+        description: Name of the formula to update
+        required: true
+        type: choice
+        options:
+          - kura
+      tag:
+        description: Upstream release tag; uses the latest release when omitted
+        required: false
+        type: string
+      dry_run:
+        description: Skip opening a pull request after building and testing
+        required: false
+        type: boolean
+        default: false
+
+run-name: Bump ${{ inputs.formula }} ${{ inputs.tag }}
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.formula }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  generate:
+    name: Generate formula
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      changed: ${{ steps.render.outputs.changed }}
+    env:
+      FORMULA: ${{ inputs.formula }}
+      UPSTREAM: 22mb/${{ inputs.formula }}
+      INPUT_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # $TAG is interpolated into sed, formula URLs, branch names, and commit
+      # titles, which cannot safely accept arbitrary characters.
+      - name: Resolve release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$INPUT_TAG"
+          [ -n "$tag" ] || tag=$(gh release view --repo "$UPSTREAM" --json tagName --jq .tagName)
+          if [[ ! "$tag" =~ ^v?[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Unexpected tag format: $tag"
+            exit 1
+          fi
+          immutable=$(gh release view "$tag" --repo "$UPSTREAM" --json isImmutable --jq .isImmutable)
+          if [ "$immutable" != true ]; then
+            echo "::error::$UPSTREAM $tag is not an immutable release"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # Homebrew trusts binaries solely by the digests written here, and only the
+      # main-branch release workflow on GitHub-hosted runners is authoritative.
+      - name: Download and verify assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$UPSTREAM" --dir "$RUNNER_TEMP/assets"
+          cd "$RUNNER_TEMP/assets"
+          for f in *; do
+            case "$f" in *.sha256) continue ;; esac
+            gh release verify-asset "$TAG" "$f" --repo "$UPSTREAM"
+            gh attestation verify "$f" \
+              --repo "$UPSTREAM" \
+              --signer-workflow "$UPSTREAM/.github/workflows/release.yml" \
+              --source-ref refs/heads/main \
+              --deny-self-hosted-runners
+            sha256sum --check "$f.sha256"
+          done
+
+      - name: Render formula
+        id: render
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          out="Formula/$FORMULA.rb"
+          sed "s|{{TAG}}|$TAG|g" ".github/templates/$FORMULA.rb" > "$out"
+          for f in "$RUNNER_TEMP"/assets/*; do
+            case "$f" in *.sha256) continue ;; esac
+            key=$(basename "$f" | tr 'a-z-' 'A-Z_')
+            sum=$(sha256sum "$f" | cut -d' ' -f1)
+            sed -i "s|{{SHA256_$key}}|$sum|g" "$out"
+          done
+
+          # A missing or renamed release asset leaves an unreplaced token in the
+          # rendered formula, causing broken checksums or URLs at install time.
+          if grep -n '{{' "$out"; then
+            echo "::error::Unsubstituted placeholders remain in $out"
+            exit 1
+          fi
+
+          if [ -n "$(git status --porcelain -- "$out")" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git --no-pager diff -- "$out" || true
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "$out is already at $TAG; verifying it anyway."
+          fi
+
+      - name: Upload formula
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula
+          path: Formula/${{ inputs.formula }}.rb
+          if-no-files-found: error
+
+  # GitHub suppresses workflow triggers on PRs created with GITHUB_TOKEN, leaving
+  # no post-PR CI check to gate the merge.
+  test:
+    name: Test (${{ matrix.name }})
+    needs: generate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runner: ubuntu-latest
+          - name: macOS
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      FORMULA: ${{ inputs.formula }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download formula
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: Formula
+
+      # GitHub's ubuntu-latest runner preinstalls Linuxbrew outside the default PATH.
+      - name: Put Homebrew on PATH
+        if: runner.os == 'Linux'
+        run: |
+          echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+          echo "/home/linuxbrew/.linuxbrew/sbin" >> "$GITHUB_PATH"
+
+      # Homebrew requires a tap-qualified name rather than a file path for audit,
+      # and trusting just the formula limits scope compared to trusting the tap.
+      - name: Link workspace as the tap
+        run: |
+          tap_dir="$(brew --repository)/Library/Taps/22mb/homebrew-tap"
+          mkdir -p "$(dirname "$tap_dir")"
+          ln -s "$GITHUB_WORKSPACE" "$tap_dir"
+          brew trust --formula "22mb/tap/$FORMULA"
+
+      # Auditing with --os=all --arch=all checks every platform block at once,
+      # avoiding duplicate work on the macOS job.
+      - name: Audit
+        if: runner.os == 'Linux'
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: brew audit --strict --online --os=all --arch=all "22mb/tap/$FORMULA"
+
+      - name: Install and test
+        run: |
+          brew install "22mb/tap/$FORMULA"
+          brew test "22mb/tap/$FORMULA"
+
+  # Earlier jobs download and execute upstream release binaries, so isolating
+  # write permissions here prevents compromised upstream code from writing to the repository.
+  pull-request:
+    name: Open pull request
+    needs: [generate, test]
+    if: ${{ !inputs.dry_run && needs.generate.outputs.changed == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # pushes the branch ref and writes the formula file via the API
+      pull-requests: write # submits the pull request against main
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FORMULA: ${{ inputs.formula }}
+      TAG: ${{ needs.generate.outputs.tag }}
+      BASE_SHA: ${{ github.sha }}
+    steps:
+      - name: Download formula
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula
+
+      # GitHub signs commits created over the Contents API, and skipping git on
+      # the runner keeps write credentials off disk.
+      - name: Commit and open pull request
+        run: |
+          branch="bump/$FORMULA-$TAG"
+          path="Formula/$FORMULA.rb"
+          title="chore(formula): bump $FORMULA to $TAG"
+
+          # A prior run for the same tag may already have created this branch, so
+          # resetting it to BASE_SHA keeps the PR rebased on current main.
+          if gh api "repos/$GH_REPO/git/ref/heads/$branch" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f sha="$BASE_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$BASE_SHA" >/dev/null
+          fi
+
+          args=(-X PUT "repos/$GH_REPO/contents/$path"
+            -f message="$title"
+            -f branch="$branch"
+            -f content="$(base64 -w0 "$RUNNER_TEMP/formula/$FORMULA.rb")")
+          if sha=$(gh api "repos/$GH_REPO/contents/$path?ref=$branch" --jq .sha 2>/dev/null); then
+            args+=(-f sha="$sha")
+          fi
+          gh api "${args[@]}" >/dev/null
+
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head "$branch" --base main --title "$title" \
+              --body "Updates \`Formula/$FORMULA.rb\` from \`.github/templates/$FORMULA.rb\` to [\`$TAG\`](https://github.com/22mb/$FORMULA/releases/tag/$TAG). All release assets passed release and provenance verification, and \`brew audit --strict --online\`, \`brew install\`, and \`brew test\` succeeded on Linux and macOS."
+          fi
