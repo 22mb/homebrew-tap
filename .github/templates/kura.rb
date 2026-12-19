@@ -1,5 +1,4 @@
-# Edit .github/templates/kura.rb rather than Formula/kura.rb, because the Bump
-# formula workflow overwrites Formula/kura.rb from the template whenever it runs.
+# Bump formula overwrites Formula/kura.rb; edit .github/templates/kura.rb instead.
 class Kura < Formula
   desc "Organize local Git repositories by host and pick one with fuzzy search"
   homepage "https://github.com/22mb/kura"

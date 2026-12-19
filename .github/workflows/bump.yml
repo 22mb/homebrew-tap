@@ -1,7 +1,6 @@
 name: Bump formula
 
-# GitHub disables scheduled workflows after 60 days without commits, and no
-# upstream repository has credentials to dispatch this workflow.
+# Schedules disable after 60 idle days; upstream repos lack dispatch credentials.
 on:
   workflow_dispatch:
     inputs:
@@ -53,8 +52,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # $TAG is interpolated into sed, formula URLs, branch names, and commit
-      # titles, which cannot safely accept arbitrary characters.
+      # $TAG enters sed, URLs, branch names, and commit titles; arbitrary characters are unsafe.
       - name: Resolve release
         id: release
         env:
@@ -73,8 +71,7 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      # Homebrew trusts binaries solely by the digests written here, and only the
-      # main-branch release workflow on GitHub-hosted runners is authoritative.
+      # Homebrew trusts binaries solely by digests we write; only main-branch GitHub-hosted runs are authoritative.
       - name: Download and verify assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,8 +104,6 @@ jobs:
             sed -i "s|{{SHA256_$key}}|$sum|g" "$out"
           done
 
-          # A missing or renamed release asset leaves an unreplaced token in the
-          # rendered formula, causing broken checksums or URLs at install time.
           if grep -n '{{' "$out"; then
             echo "::error::Unsubstituted placeholders remain in $out"
             exit 1
@@ -129,8 +124,7 @@ jobs:
           path: Formula/${{ inputs.formula }}.rb
           if-no-files-found: error
 
-  # GitHub suppresses workflow triggers on PRs created with GITHUB_TOKEN, leaving
-  # no post-PR CI check to gate the merge.
+  # GITHUB_TOKEN PRs trigger no workflows, leaving no post-PR CI to gate merges.
   test:
     name: Test (${{ matrix.name }})
     needs: generate
@@ -162,15 +156,13 @@ jobs:
           name: formula
           path: Formula
 
-      # GitHub's ubuntu-latest runner preinstalls Linuxbrew outside the default PATH.
       - name: Put Homebrew on PATH
         if: runner.os == 'Linux'
         run: |
           echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
           echo "/home/linuxbrew/.linuxbrew/sbin" >> "$GITHUB_PATH"
 
-      # Homebrew requires a tap-qualified name rather than a file path for audit,
-      # and trusting just the formula limits scope compared to trusting the tap.
+      # audit requires a tap-qualified name, not a path; trusting just the formula limits scope.
       - name: Link workspace as the tap
         run: |
           tap_dir="$(brew --repository)/Library/Taps/22mb/homebrew-tap"
@@ -178,8 +170,7 @@ jobs:
           ln -s "$GITHUB_WORKSPACE" "$tap_dir"
           brew trust --formula "22mb/tap/$FORMULA"
 
-      # Auditing with --os=all --arch=all checks every platform block at once,
-      # avoiding duplicate work on the macOS job.
+      # All platform blocks are checked at once, avoiding duplicate macOS work.
       - name: Audit
         if: runner.os == 'Linux'
         env:
@@ -191,8 +182,7 @@ jobs:
           brew install "22mb/tap/$FORMULA"
           brew test "22mb/tap/$FORMULA"
 
-  # Earlier jobs download and execute upstream release binaries, so isolating
-  # write permissions here prevents compromised upstream code from writing to the repository.
+  # Earlier jobs run upstream binaries; isolating write permissions blocks compromised repo writes.
   pull-request:
     name: Open pull request
     needs: [generate, test]
@@ -200,8 +190,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # pushes the branch ref and writes the formula file via the API
-      pull-requests: write # submits the pull request against main
+      contents: write
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -215,16 +205,13 @@ jobs:
           name: formula
           path: ${{ runner.temp }}/formula
 
-      # GitHub signs commits created over the Contents API, and skipping git on
-      # the runner keeps write credentials off disk.
+      # GitHub signs Contents API commits, and skipping git keeps write credentials off disk.
       - name: Commit and open pull request
         run: |
           branch="bump/$FORMULA-$TAG"
           path="Formula/$FORMULA.rb"
           title="chore(formula): bump $FORMULA to $TAG"
 
-          # A prior run for the same tag may already have created this branch, so
-          # resetting it to BASE_SHA keeps the PR rebased on current main.
           if gh api "repos/$GH_REPO/git/ref/heads/$branch" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f sha="$BASE_SHA" -F force=true >/dev/null
           else
