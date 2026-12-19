@@ -95,6 +95,7 @@ jobs:
         env:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
+          mkdir -p Formula
           out="Formula/$FORMULA.rb"
           sed "s|{{TAG}}|$TAG|g" ".github/templates/$FORMULA.rb" > "$out"
           for f in "$RUNNER_TEMP"/assets/*; do
