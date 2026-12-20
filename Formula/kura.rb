@@ -11,23 +11,23 @@ class Kura < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/22mb/kura/releases/download/v0.1.0/kura-macos-arm64"
-      sha256 "7d707db0e51fc7e0ac7b97c5f526017b546801cc6f80e71d2a8f26bf721bbdf5"
+      url "https://github.com/22mb/kura/releases/download/v0.2.0/kura-macos-arm64"
+      sha256 "b8961c46b6169d7981d8b98384dd82761fece3f3815bee5410032184581e63a2"
     end
     on_intel do
-      url "https://github.com/22mb/kura/releases/download/v0.1.0/kura-macos-x64"
-      sha256 "88d0a3e7cca1ff217f8804f82120c8c963c29b13da050c3ac0394fa023cce94c"
+      url "https://github.com/22mb/kura/releases/download/v0.2.0/kura-macos-x64"
+      sha256 "9ac82ddfa23694b601934a9226e046f9dbb7557a8b45e1aaf254036073c6e2d7"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/22mb/kura/releases/download/v0.1.0/kura-linux-arm64"
-      sha256 "65087832985bb549448b828a812e2fdfec5c8b9927916266008577a696a99133"
+      url "https://github.com/22mb/kura/releases/download/v0.2.0/kura-linux-arm64"
+      sha256 "4bf9d4f2270a6a22b6d8636f7ad7fcb0c5ff1d2bfb4421b096d1bcd1d2b87bb8"
     end
     on_intel do
-      url "https://github.com/22mb/kura/releases/download/v0.1.0/kura-linux-x64"
-      sha256 "79aaa2e60a42fd689a80aa55a6b882518cbd4c87e5736ae66763cd51d505eee6"
+      url "https://github.com/22mb/kura/releases/download/v0.2.0/kura-linux-x64"
+      sha256 "3f6965e693e9f866c1b9e188258b93a2527aa95c0c1755c9204506a1a0873be0"
     end
   end
 
