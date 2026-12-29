@@ -2,8 +2,8 @@
 class Dib < Formula
   desc "Menu bar app that switches the input microphone for each app"
   homepage "https://github.com/22mb/dib"
-  url "https://github.com/22mb/dib/releases/download/v0.1.0/dib-macos-arm64.tar.gz"
-  sha256 "be70fd4fbdd565ea936ada69bff864411e1332f6e3454b76cf48bc63a6f879ba"
+  url "https://github.com/22mb/dib/releases/download/v0.1.1/dib-macos-arm64.tar.gz"
+  sha256 "2b789789eee52b965f03820e4ac9b19115313118a69ff9157809e02fa533c2c1"
   license "MIT"
 
   livecheck do
