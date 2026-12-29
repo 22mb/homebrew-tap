@@ -9,6 +9,7 @@ on:
         required: true
         type: choice
         options:
+          - dib
           - kura
       tag:
         description: Upstream release tag; uses the latest release when omitted
@@ -178,7 +179,9 @@ jobs:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: brew audit --strict --online --os=all --arch=all "22mb/tap/$FORMULA"
 
+      # dib is a macOS app, so Homebrew refuses to install it on Linux.
       - name: Install and test
+        if: runner.os == 'macOS' || inputs.formula != 'dib'
         run: |
           brew install "22mb/tap/$FORMULA"
           brew test "22mb/tap/$FORMULA"
@@ -230,5 +233,5 @@ jobs:
 
           if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
             gh pr create --head "$branch" --base main --title "$title" \
-              --body "Updates \`Formula/$FORMULA.rb\` from \`.github/templates/$FORMULA.rb\` to [\`$TAG\`](https://github.com/22mb/$FORMULA/releases/tag/$TAG). All release assets passed release and provenance verification, and \`brew audit --strict --online\`, \`brew install\`, and \`brew test\` succeeded on Linux and macOS."
+              --body "Updates \`Formula/$FORMULA.rb\` from \`.github/templates/$FORMULA.rb\` to [\`$TAG\`](https://github.com/22mb/$FORMULA/releases/tag/$TAG). All release assets passed release and provenance verification, and \`brew audit --strict --online\`, \`brew install\`, and \`brew test\` succeeded on every platform it supports."
           fi

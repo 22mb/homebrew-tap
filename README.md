@@ -1,6 +1,6 @@
 # 22mb Homebrew Tap
 
-Homebrew formulae for CLI tools published under `22mb`.
+Homebrew formulae for tools published under `22mb`.
 
 ## Installation
 
@@ -12,6 +12,7 @@ Using the qualified `<tap>/<formula>` name scopes Homebrew trust to that single 
 
 | Formula | Summary |
 |---|---|
+| [dib](https://github.com/22mb/dib) | macOS menu bar app that switches the input microphone for each app |
 | [kura](https://github.com/22mb/kura) | Organize local Git repositories by host and pick one with fuzzy search |
 
 ## Updating Formulae
@@ -23,7 +24,7 @@ Trigger **Bump formula** from the GitHub Actions tab with a `formula`, an option
 1. Validates the release tag format and rejects releases that are not marked immutable.
 2. Downloads every release asset and checks each binary's release attestation, its `.sha256` file, and its build provenance attestation (which must originate from `.github/workflows/release.yml` on `main` using a GitHub-hosted runner).
 3. Computes SHA-256 digests from those verified binaries and renders `Formula/<formula>.rb`.
-4. Executes `brew audit --strict --online` plus `brew install` and `brew test` on Linux and macOS.
+4. Executes `brew audit --strict --online` on Linux, plus `brew install` and `brew test` on every platform the formula supports.
 5. Opens a pull request against `main` when the formula changed and `dry_run` is disabled.
 
 Enable `dry_run` to validate template changes or releases without opening a pull request.
